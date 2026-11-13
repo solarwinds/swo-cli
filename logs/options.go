@@ -13,8 +13,9 @@ import (
 var (
 	now = time.Now()
 
-	errMinTimeFlag = errors.New("failed to parse --min-time flag")
-	errMaxTimeFlag = errors.New("failed to parse --max-time flag")
+	errMinTimeFlag       = errors.New("failed to parse --min-time flag")
+	errMaxTimeFlag       = errors.New("failed to parse --max-time flag")
+	errFollowWithMaxTime = errors.New("--follow cannot be combined with --max-time")
 
 	timeLayouts = []string{
 		time.Layout,
@@ -55,6 +56,10 @@ type Options struct {
 // Init initializes the options by parsing and validating the time flags
 func (opts *Options) Init(args []string) error {
 	opts.args = args
+
+	if opts.follow && opts.maxTime != "" {
+		return errFollowWithMaxTime
+	}
 
 	if opts.minTime != "" {
 		result, err := parseTime(opts.minTime)

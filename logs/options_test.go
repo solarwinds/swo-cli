@@ -118,3 +118,18 @@ func TestParseTime(t *testing.T) {
 func inLocal(t time.Time) string {
 	return t.In(time.Local).Format(time.RFC3339)
 }
+
+func TestInitRejectsFollowWithMaxTime(t *testing.T) {
+	opts := &Options{follow: true, maxTime: "2000-01-01T12:13:14Z"}
+
+	err := opts.Init(nil)
+	require.ErrorIs(t, err, errFollowWithMaxTime)
+	require.Contains(t, err.Error(), "--follow cannot be combined with --max-time")
+}
+
+func TestInitFollowSetsMaxTime(t *testing.T) {
+	opts := &Options{follow: true}
+
+	require.NoError(t, opts.Init(nil))
+	require.NotEmpty(t, opts.maxTime)
+}

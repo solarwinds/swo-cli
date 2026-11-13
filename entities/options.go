@@ -12,7 +12,11 @@ var (
 	errMissingEntityID   = errors.New("entity ID is required")
 	errMissingEntityType = errors.New("entity type is required")
 	errInvalidTag        = errors.New("invalid tag format, expected key=value")
-	errAtLeastOneTag     = errors.New("at least one tag is required for update")
+	errDuplicateTag      = errors.New("tag set more than once with different values")
+	errAtLeastOneTag     = errors.New("at least one --tag or --remove-tag is required for update")
+	errTagSetAndRemoved  = errors.New("tag cannot be both set and removed")
+	errEmptyRemoveTag    = errors.New("--remove-tag key cannot be empty")
+	errCommaInRemoveTag  = errors.New("--remove-tag takes a single key without commas; repeat the flag to remove several tags")
 )
 
 // Options represents the command line options for the entities command
@@ -22,6 +26,7 @@ type Options struct {
 	Type               string
 	Name               string
 	Tags               map[string]string
+	RemoveTags         []string
 	JSON               bool
 }
 
@@ -45,7 +50,31 @@ func (o *Options) ParseTags(tagStrings []string) error {
 		if key == "" {
 			return fmt.Errorf("%w: empty key in %s", errInvalidTag, tagStr)
 		}
+		if old, ok := o.Tags[key]; ok && old != value {
+			return fmt.Errorf("%w: %s", errDuplicateTag, key)
+		}
 		o.Tags[key] = value
+	}
+	return nil
+}
+
+// ParseRemoveTags trims and dedupes tag keys to remove
+func (o *Options) ParseRemoveTags(keys []string) error {
+	o.RemoveTags = nil
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			return errEmptyRemoveTag
+		}
+		if strings.Contains(key, ",") {
+			return fmt.Errorf("%w: %s", errCommaInRemoveTag, key)
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		o.RemoveTags = append(o.RemoveTags, key)
 	}
 	return nil
 }
@@ -71,8 +100,16 @@ func (o *Options) ValidateForUpdate() error {
 	if strings.TrimSpace(o.ID) == "" {
 		return errMissingEntityID
 	}
-	if len(o.Tags) == 0 {
+	if len(o.Tags) == 0 && len(o.RemoveTags) == 0 {
 		return errAtLeastOneTag
+	}
+	for _, key := range o.RemoveTags {
+		if strings.TrimSpace(key) == "" {
+			return errEmptyRemoveTag
+		}
+		if _, ok := o.Tags[key]; ok {
+			return fmt.Errorf("%w: %s", errTagSetAndRemoved, key)
+		}
 	}
 	return nil
 }

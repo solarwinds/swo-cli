@@ -191,6 +191,11 @@ parameters:
 swocolor 1.2.3 Failure
 ```
 
+### Live tailing
+
+`swo logs get -f` follows new log messages as they arrive. It cannot be
+combined with `--max-time`; use `--min-time` to choose where tailing starts.
+
 ### Negation-only queries
 
 Unix shells handle arguments beginning with hyphens (`-`) differently
@@ -257,6 +262,24 @@ swo1 logs get Failure
 
 `SWO_API_URL` and `SWO_API_TOKEN` override values from the `-c` file, so unset
 them when switching accounts this way.
+
+### Entities
+
+```bash
+swo entities list-types
+swo entities list --type Service --name checkout
+swo entities get --id e-1234567890
+swo entities update --id e-1234567890 --tag env=prod --tag 'owners=alice,bob' --remove-tag deprecated
+```
+
+`entities update` sends only the given tags; other tags are left as they are.
+`entities get` can lag a few seconds behind updates.
+
+- `--tag key=value` (short form `-t`) sets a tag. The value may contain commas
+  and `=`. Setting the same key twice with different values is an error.
+- `--remove-tag key` removes a tag. Removing a tag that is not set is not an
+  error.
+- `--json` prints `{"status":"success","id":"..."}`.
 
 ## Development & Contribute
 

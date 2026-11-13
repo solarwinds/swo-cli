@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 
 	"github.com/solarwinds/swo-cli/shared"
@@ -25,6 +26,8 @@ var (
 	ErrInvalidAPIResponse = shared.ErrInvalidAPIResponse
 	// ErrNoContent indicates an empty response body was received from the API
 	ErrNoContent = errors.New("no content")
+	// ErrUnexpectedEntity indicates the API returned an entity that does not match the requested ID
+	ErrUnexpectedEntity = errors.New("unexpected entity in API response")
 
 	errInvalidEntityID = errors.New("invalid entity ID")
 )
@@ -48,6 +51,17 @@ type Entity struct {
 	InMaintenance bool                   `json:"inMaintenance"`
 	Tags          map[string]*string     `json:"tags"`
 	Attributes    map[string]interface{} `json:"attributes,omitempty"`
+}
+
+// updateEntityRequest is the PUT body. The API merges tags (keys not sent are kept, a nil value removes the key) and resets an omitted displayName.
+type updateEntityRequest struct {
+	DisplayName string             `json:"displayName,omitempty"`
+	Tags        map[string]*string `json:"tags"`
+}
+
+type updateEntityResult struct {
+	Status string `json:"status"`
+	ID     string `json:"id"`
 }
 
 type pageInfo struct {
@@ -140,21 +154,28 @@ func (c *Client) prepareGetRequest(ctx context.Context) (*http.Request, error) {
 	return shared.NewRequest(ctx, http.MethodGet, endpoint, c.opts.Token, nil)
 }
 
-func (c *Client) prepareUpdateRequest(ctx context.Context, entity *Entity) (*http.Request, error) {
+// tagChanges returns the tags to send: the requested values, and nil for keys to remove.
+func (c *Client) tagChanges() map[string]*string {
+	changes := make(map[string]*string, len(c.opts.Tags)+len(c.opts.RemoveTags))
+	for key, value := range c.opts.Tags {
+		changes[key] = &value
+	}
+	for _, key := range c.opts.RemoveTags {
+		changes[key] = nil
+	}
+	return changes
+}
+
+func (c *Client) prepareUpdateRequest(ctx context.Context, entity *Entity, tags map[string]*string) (*http.Request, error) {
 	endpoint, err := c.entityEndpoint()
 	if err != nil {
 		return nil, err
 	}
 
-	// Update the entity tags with the new ones
-	if entity.Tags == nil {
-		entity.Tags = make(map[string]*string)
-	}
-	for key, value := range c.opts.Tags {
-		entity.Tags[key] = &value
-	}
-
-	jsonData, err := json.Marshal(entity)
+	jsonData, err := json.Marshal(updateEntityRequest{
+		DisplayName: entity.DisplayName,
+		Tags:        tags,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal entity data: %w", err)
 	}
@@ -194,17 +215,11 @@ func (c *Client) printEntities(entities []Entity) error {
 			_, _ = fmt.Fprintf(c.output, ", InMaintenance: %t", entity.InMaintenance)
 			if len(entity.Tags) > 0 {
 				_, _ = fmt.Fprintf(c.output, ", Tags: ")
-				first := true
-				for key, value := range entity.Tags {
-					if !first {
+				for i, key := range sortedKeys(entity.Tags) {
+					if i > 0 {
 						_, _ = fmt.Fprintf(c.output, ", ")
 					}
-					val := ""
-					if value != nil {
-						val = *value
-					}
-					_, _ = fmt.Fprintf(c.output, "%s=%s", key, val)
-					first = false
+					_, _ = fmt.Fprintf(c.output, "%s=%s", key, tagValue(entity.Tags[key]))
 				}
 			}
 			_, _ = fmt.Fprintln(c.output)
@@ -240,23 +255,35 @@ func (c *Client) printEntity(entity *Entity) error {
 
 		if len(entity.Tags) > 0 {
 			_, _ = fmt.Fprintf(c.output, "Tags:\n")
-			for key, value := range entity.Tags {
-				val := ""
-				if value != nil {
-					val = *value
-				}
-				_, _ = fmt.Fprintf(c.output, "  %s: %s\n", key, val)
+			for _, key := range sortedKeys(entity.Tags) {
+				_, _ = fmt.Fprintf(c.output, "  %s: %s\n", key, tagValue(entity.Tags[key]))
 			}
 		}
 
 		if len(entity.Attributes) > 0 {
 			_, _ = fmt.Fprintf(c.output, "Attributes:\n")
-			for key, value := range entity.Attributes {
-				_, _ = fmt.Fprintf(c.output, "  %s: %v\n", key, value)
+			for _, key := range sortedKeys(entity.Attributes) {
+				_, _ = fmt.Fprintf(c.output, "  %s: %v\n", key, entity.Attributes[key])
 			}
 		}
 	}
 	return nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func tagValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func (c *Client) printTypes(types []string) error {
@@ -344,9 +371,9 @@ func (c *Client) GetEntity(ctx context.Context) error {
 	return c.printEntity(&entity)
 }
 
-// UpdateEntity updates entity tags
+// UpdateEntity sets and removes entity tags
 func (c *Client) UpdateEntity(ctx context.Context) error {
-	// First, get the current entity
+	// The GET supplies displayName, which the PUT resets to the entity name when omitted.
 	getRequest, err := c.prepareGetRequest(ctx)
 	if err != nil {
 		return fmt.Errorf("error while preparing get request to SWO: %w", err)
@@ -367,8 +394,11 @@ func (c *Client) UpdateEntity(ctx context.Context) error {
 		return fmt.Errorf("error while unmarshaling entity from SWO: %w", err)
 	}
 
-	// Now update with the new tags
-	updateRequest, err := c.prepareUpdateRequest(ctx, &entity)
+	if entity.ID != c.opts.ID || entity.Type == "" {
+		return fmt.Errorf("%w: requested id %q, got id %q with type %q", ErrUnexpectedEntity, c.opts.ID, entity.ID, entity.Type)
+	}
+
+	updateRequest, err := c.prepareUpdateRequest(ctx, &entity, c.tagChanges())
 	if err != nil {
 		return fmt.Errorf("error while preparing update request to SWO: %w", err)
 	}
@@ -381,10 +411,13 @@ func (c *Client) UpdateEntity(ctx context.Context) error {
 
 	if !c.opts.JSON {
 		_, _ = fmt.Fprintf(c.output, "Entity %s updated successfully\n", c.opts.ID)
-	} else {
-		_, _ = fmt.Fprintf(c.output, `{"status":"success","id":"%s"}\n`, c.opts.ID)
+		return nil
 	}
-
+	jsonData, err := json.Marshal(updateEntityResult{Status: "success", ID: c.opts.ID})
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(c.output, string(jsonData))
 	return nil
 }
 

@@ -4,6 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v2"
+
+	"github.com/solarwinds/swo-cli/config"
 )
 
 func TestNewOptions(t *testing.T) {
@@ -173,6 +176,21 @@ func TestParseTagsEdgeCases(t *testing.T) {
 			expectError: false,
 		},
 		{
+			name:       "value with commas",
+			tagStrings: []string{"owners=alice,bob"},
+			expected:   map[string]string{"owners": "alice,bob"},
+		},
+		{
+			name:       "same key with same value",
+			tagStrings: []string{"env=prod", "env= prod"},
+			expected:   map[string]string{"env": "prod"},
+		},
+		{
+			name:        "same key with different values",
+			tagStrings:  []string{"env=prod", "env=staging"},
+			expectError: true,
+		},
+		{
 			name:        "only whitespace key",
 			tagStrings:  []string{"  =value"},
 			expectError: true,
@@ -202,4 +220,88 @@ func TestParseTagsEdgeCases(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidateForUpdateRemoveTags(t *testing.T) {
+	tests := []struct {
+		name       string
+		tags       map[string]string
+		removeTags []string
+		wantErr    error
+	}{
+		{"remove only", map[string]string{}, []string{"env"}, nil},
+		{"set and remove different keys", map[string]string{"a": "b"}, []string{"env"}, nil},
+		{"nothing to do", map[string]string{}, nil, errAtLeastOneTag},
+		{"empty remove key", map[string]string{}, []string{" "}, errEmptyRemoveTag},
+		{"same key set and removed", map[string]string{"env": "x"}, []string{"env"}, errTagSetAndRemoved},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := NewOptions()
+			opts.ID = "e-1"
+			opts.Tags = tt.tags
+			opts.RemoveTags = tt.removeTags
+			err := opts.ValidateForUpdate()
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestUpdateCommandFlagsHaveUniqueNames(t *testing.T) {
+	for _, sub := range NewEntitiesCommand().Subcommands {
+		if sub.Name != "update" {
+			continue
+		}
+		for _, flag := range sub.Flags {
+			names := flag.Names()
+			seen := make(map[string]struct{}, len(names))
+			for _, n := range names {
+				seen[n] = struct{}{}
+			}
+			require.Len(t, seen, len(names), "duplicate names in flag %v", names)
+		}
+		return
+	}
+	t.Fatal("update subcommand not found")
+}
+
+func TestParseRemoveTags(t *testing.T) {
+	opts := NewOptions()
+	require.NoError(t, opts.ParseRemoveTags([]string{" env ", "env", "team", "\tteam"}))
+	require.Equal(t, []string{"env", "team"}, opts.RemoveTags)
+
+	require.ErrorIs(t, opts.ParseRemoveTags([]string{"a,b"}), errCommaInRemoveTag)
+	require.ErrorIs(t, opts.ParseRemoveTags([]string{"  "}), errEmptyRemoveTag)
+
+	opts = NewOptions()
+	opts.ID = "e-1"
+	require.NoError(t, opts.ParseTags([]string{"env=prod"}))
+	require.NoError(t, opts.ParseRemoveTags([]string{" env "}))
+	require.ErrorIs(t, opts.ValidateForUpdate(), errTagSetAndRemoved)
+}
+
+func TestUpdateCommandRemoveTagIsNotSplitOnCommas(t *testing.T) {
+	app := &cli.App{Commands: []*cli.Command{NewEntitiesCommand()}}
+	err := app.Run([]string{"swo", "entities", "update", "--id", "e-1", "--remove-tag", "a,b"})
+	require.ErrorIs(t, err, errCommaInRemoveTag)
+}
+
+func TestUpdateCommandTrimsIDAndKeepsCommasInTagValues(t *testing.T) {
+	server := newUpdateServer(t, `{"id":"e-1","type":"Service","tags":{"env":"prod"}}`)
+	app := &cli.App{
+		Flags: []cli.Flag{
+			&cli.StringFlag{Name: config.APIURLContextKey, Value: server.URL},
+			&cli.StringFlag{Name: config.TokenContextKey, Value: "test-token"},
+		},
+		Commands: []*cli.Command{NewEntitiesCommand()},
+	}
+
+	err := app.Run([]string{"swo", "entities", "update", "--id", " e-1 ", "--tag", "owners=alice,bob", "-t", "team=x"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"owners": "alice,bob", "team": "x"}, server.requirePut(t)["tags"])
 }
