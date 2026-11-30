@@ -14,7 +14,8 @@ import (
 
 const (
 	// RequestTimeout bounds a single API request, including reading the response body.
-	RequestTimeout = 30 * time.Second
+	// It is well above server-side query limits so slow but successful queries are not cut off.
+	RequestTimeout = 2 * time.Minute
 	// MaxResponseBodySize is the largest response body the CLI accepts.
 	MaxResponseBodySize int64 = 32 << 20
 	// maxErrorBodyLen is how much of an error response body is included in error messages.
