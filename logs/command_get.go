@@ -24,7 +24,7 @@ var flagsGet = []cli.Flag{
 	&cli.StringFlag{Name: MaxTimeContextKey, Usage: "latest time to search from"},
 	&cli.StringFlag{Name: SystemContextKey, Aliases: []string{"s"}, Usage: "system to search"},
 	&cli.BoolFlag{Name: JSONContextKey, Aliases: []string{"j"}, Usage: "output raw JSON", Value: false},
-	&cli.BoolFlag{Name: FollowContextKey, Aliases: []string{"f"}, Usage: "enable live tailing", Value: false},
+	&cli.BoolFlag{Name: FollowContextKey, Aliases: []string{"f"}, Usage: "enable live tailing (cannot be combined with --max-time)", Value: false},
 }
 
 func runGet(cCtx *cli.Context) error {

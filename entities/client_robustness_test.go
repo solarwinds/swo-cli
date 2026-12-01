@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -75,7 +76,9 @@ func TestEntityIDIsPathEscaped(t *testing.T) {
 		mu.Lock()
 		paths = append(paths, r.Method+" "+r.URL.EscapedPath())
 		mu.Unlock()
-		if err := json.NewEncoder(w).Encode(testEntities[0]); err != nil {
+		entity := testEntities[0]
+		entity.ID = strings.TrimPrefix(r.URL.Path, "/v1/entities/")
+		if err := json.NewEncoder(w).Encode(entity); err != nil {
 			t.Errorf("encode response: %v", err)
 		}
 	}))

@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -284,7 +286,7 @@ func TestPrepareUpdateRequest(t *testing.T) {
 	client, err := NewClient(opts)
 	require.NoError(t, err)
 
-	request, err := client.prepareUpdateRequest(context.Background(), entity)
+	request, err := client.prepareUpdateRequest(context.Background(), entity, client.tagChanges())
 	require.NoError(t, err)
 
 	expectedURL := "https://api.example.com/v1/entities/e-1234567890"
@@ -304,7 +306,7 @@ func TestPrepareUpdateRequest(t *testing.T) {
 
 	require.Equal(t, "production", *updatedEntity.Tags["env"])
 	require.Equal(t, "backend", *updatedEntity.Tags["team"])
-	require.Equal(t, "value", *updatedEntity.Tags["existing"])
+	require.NotContains(t, updatedEntity.Tags, "existing")
 }
 
 func TestPrepareListTypesRequest(t *testing.T) {
@@ -652,4 +654,215 @@ func TestErrorHandling(t *testing.T) {
 	err = client.ListEntities(context.Background())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "401")
+}
+
+// updateServer serves a fixed GET body and records PUT requests for assertions on the test goroutine.
+type updateServer struct {
+	*httptest.Server
+	mu       sync.Mutex
+	puts     int
+	method   string
+	ctype    string
+	hasAuth  bool
+	rawBody  []byte
+	readErrs []error
+}
+
+func newUpdateServer(t *testing.T, getBody string) *updateServer {
+	t.Helper()
+	s := &updateServer{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, getBody)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.puts++
+		s.method = r.Method
+		s.ctype = r.Header.Get("Content-Type")
+		s.hasAuth = r.Header.Get("Authorization") != ""
+		s.rawBody = body
+		if err != nil {
+			s.readErrs = append(s.readErrs, err)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (s *updateServer) requirePut(t *testing.T) map[string]any {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Equal(t, 1, s.puts)
+	require.Empty(t, s.readErrs)
+	require.Equal(t, http.MethodPut, s.method)
+	require.Equal(t, "application/json", s.ctype)
+	require.True(t, s.hasAuth)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(s.rawBody, &body))
+	return body
+}
+
+func (s *updateServer) putCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.puts
+}
+
+func entityJSON(t *testing.T, entity Entity) string {
+	t.Helper()
+	data, err := json.Marshal(entity)
+	require.NoError(t, err)
+	return string(data)
+}
+
+func newOutputFile(t *testing.T) *os.File {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "output")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	return f
+}
+
+func readOutputFile(t *testing.T, f *os.File) string {
+	t.Helper()
+	_, err := f.Seek(0, 0)
+	require.NoError(t, err)
+	data, err := io.ReadAll(f)
+	require.NoError(t, err)
+	return string(data)
+}
+
+// updateAgainst runs UpdateEntity against server and returns stdout and the error.
+func updateAgainst(t *testing.T, server *updateServer, opts *Options) (string, error) {
+	t.Helper()
+	opts.BaseOptions = shared.BaseOptions{Token: "test-token", APIURL: server.URL}
+	client, err := NewClient(opts)
+	require.NoError(t, err)
+	client.output = newOutputFile(t)
+
+	err = client.UpdateEntity(context.Background())
+	return readOutputFile(t, client.output), err
+}
+
+func TestUpdateEntityJSONOutput(t *testing.T) {
+	id := `e-"quoted"\id`
+	entity := testEntities[0]
+	entity.ID = id
+	server := newUpdateServer(t, entityJSON(t, entity))
+
+	stdout, err := updateAgainst(t, server, &Options{ID: id, Tags: map[string]string{"a": "b"}, JSON: true})
+	require.NoError(t, err)
+
+	require.True(t, strings.HasSuffix(stdout, "}\n"), "output must end with a real newline: %q", stdout)
+	var result map[string]any
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.Equal(t, map[string]any{"status": "success", "id": id}, result)
+	server.requirePut(t)
+}
+
+func TestUpdateEntityPutBody(t *testing.T) {
+	entity := testEntities[0]
+	entity.DisplayName = "Custom Display Name"
+	entity.InMaintenance = true
+	server := newUpdateServer(t, entityJSON(t, entity))
+
+	_, err := updateAgainst(t, server, &Options{
+		ID:         entity.ID,
+		Tags:       map[string]string{"team": "frontend", "new": "value", "expr": "a=b=c"},
+		RemoveTags: []string{"environment"},
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, map[string]any{
+		"displayName": "Custom Display Name",
+		"tags":        map[string]any{"team": "frontend", "new": "value", "expr": "a=b=c", "environment": nil},
+	}, server.requirePut(t))
+}
+
+func TestUpdateEntityNullTags(t *testing.T) {
+	server := newUpdateServer(t, `{"id":"e-1","type":"Service","tags":null}`)
+
+	stdout, err := updateAgainst(t, server, &Options{ID: "e-1", Tags: map[string]string{"k": "v"}, RemoveTags: []string{"gone"}})
+	require.NoError(t, err)
+	require.Contains(t, stdout, "updated successfully")
+	require.Equal(t, map[string]any{"tags": map[string]any{"k": "v", "gone": nil}}, server.requirePut(t))
+}
+
+// Reads can be stale, so requested changes are sent even when the GET shows them applied or the key absent.
+func TestUpdateEntitySendsChangesRegardlessOfCurrentTags(t *testing.T) {
+	server := newUpdateServer(t, entityJSON(t, testEntities[0]))
+
+	stdout, err := updateAgainst(t, server, &Options{
+		ID:         "e-1234567890",
+		Tags:       map[string]string{"team": "backend"},
+		RemoveTags: []string{"absent"},
+		JSON:       true,
+	})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"status":"success","id":"e-1234567890"}`, stdout)
+	require.Equal(t, map[string]any{
+		"displayName": "Test Host 1",
+		"tags":        map[string]any{"team": "backend", "absent": nil},
+	}, server.requirePut(t))
+}
+
+func TestUpdateEntityRejectsUnexpectedGetBody(t *testing.T) {
+	tests := map[string]string{
+		"empty object":   `{}`,
+		"null":           `null`,
+		"wrapped entity": `{"entity":{"id":"e-1","type":"Service"}}`,
+		"different id":   `{"id":"e-2","type":"Service"}`,
+		"missing type":   `{"id":"e-1"}`,
+		"empty type":     `{"id":"e-1","type":""}`,
+	}
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			server := newUpdateServer(t, body)
+			_, err := updateAgainst(t, server, &Options{ID: "e-1", Tags: map[string]string{"a": "b"}})
+			require.ErrorIs(t, err, ErrUnexpectedEntity)
+			require.Equal(t, 0, server.putCount())
+		})
+	}
+}
+
+func TestPrintEntityStableOrder(t *testing.T) {
+	tags := map[string]*string{"mid": nil}
+	attributes := map[string]interface{}{}
+	var wantTags, wantList, wantAttrs strings.Builder
+	keys := []string{"k00", "k01", "k02", "k03", "k04", "k05", "k06", "k07", "k08", "k09", "k10", "k11", "mid"}
+	for i, key := range keys {
+		value := ""
+		if key != "mid" {
+			value = key + "v"
+			tags[key] = stringPtr(value)
+		}
+		attributes[key] = i
+		wantTags.WriteString("  " + key + ": " + value + "\n")
+		wantAttrs.WriteString("  " + key + ": " + strconv.Itoa(i) + "\n")
+		if i > 0 {
+			wantList.WriteString(", ")
+		}
+		wantList.WriteString(key + "=" + value)
+	}
+	entity := Entity{ID: "e-1", Type: "Service", Tags: tags, Attributes: attributes}
+
+	for range 20 {
+		client, err := NewClient(&Options{})
+		require.NoError(t, err)
+		client.output = newOutputFile(t)
+		require.NoError(t, client.printEntity(&entity))
+		output := readOutputFile(t, client.output)
+		require.Contains(t, output, "Tags:\n"+wantTags.String())
+		require.Contains(t, output, "Attributes:\n"+wantAttrs.String())
+
+		client.output = newOutputFile(t)
+		require.NoError(t, client.printEntities([]Entity{entity}))
+		require.Contains(t, readOutputFile(t, client.output), "Tags: "+wantList.String()+"\n")
+	}
 }
