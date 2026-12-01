@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/solarwinds/swo-cli/shared"
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 var (

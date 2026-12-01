@@ -14,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/solarwinds/swo-cli/shared"
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 func newRobustnessTestClient(t *testing.T, opts *Options) *Client {

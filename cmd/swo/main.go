@@ -10,12 +10,12 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/solarwinds/swo-cli/config"
-	"github.com/solarwinds/swo-cli/entities"
+	"github.com/solarwinds/swo-cli/v2/config"
+	"github.com/solarwinds/swo-cli/v2/entities"
 
 	cli "github.com/urfave/cli/v2"
 
-	"github.com/solarwinds/swo-cli/logs"
+	"github.com/solarwinds/swo-cli/v2/logs"
 )
 
 // Automatically updated by goreleaser in CI

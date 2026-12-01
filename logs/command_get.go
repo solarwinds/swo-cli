@@ -3,8 +3,8 @@ package logs
 import (
 	cli "github.com/urfave/cli/v2"
 
-	"github.com/solarwinds/swo-cli/config"
-	"github.com/solarwinds/swo-cli/shared"
+	"github.com/solarwinds/swo-cli/v2/config"
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 // Context keys for command line flags

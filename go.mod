@@ -1,4 +1,4 @@
-module github.com/solarwinds/swo-cli
+module github.com/solarwinds/swo-cli/v2
 
 go 1.26.11
 
