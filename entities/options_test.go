@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
 
-	"github.com/solarwinds/swo-cli/config"
+	"github.com/solarwinds/swo-cli/v2/config"
 )
 
 func TestNewOptions(t *testing.T) {

@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/solarwinds/swo-cli/shared"
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 const (

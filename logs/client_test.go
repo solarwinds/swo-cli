@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/solarwinds/swo-cli/config"
-	"github.com/solarwinds/swo-cli/shared"
+	"github.com/solarwinds/swo-cli/v2/config"
+	"github.com/solarwinds/swo-cli/v2/shared"
 
 	"github.com/stretchr/testify/require"
 )

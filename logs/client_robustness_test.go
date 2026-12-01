@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/solarwinds/swo-cli/shared"
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 func newTestClient(t *testing.T, apiURL string, follow bool) *Client {

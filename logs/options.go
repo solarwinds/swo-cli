@@ -7,7 +7,7 @@ import (
 
 	"github.com/olebedev/when"
 
-	"github.com/solarwinds/swo-cli/shared"
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 var (

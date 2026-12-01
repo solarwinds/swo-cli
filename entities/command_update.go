@@ -5,7 +5,7 @@ import (
 
 	"github.com/urfave/cli/v2"
 
-	"github.com/solarwinds/swo-cli/config"
+	"github.com/solarwinds/swo-cli/v2/config"
 )
 
 func runUpdate(ctx *cli.Context) error {
