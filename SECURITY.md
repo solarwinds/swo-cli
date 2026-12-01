@@ -2,11 +2,13 @@
 
 ## Supported Versions
 
+Only the latest release receives security fixes. Versions before 2.0.0 are no
+longer supported; upgrade to the [latest release](https://github.com/solarwinds/swo-cli/releases/latest).
+
 | Version | Supported          |
 |---------| ------------------ |
-| 1.1.x   | :white_check_mark: |
-| 1.2.x   | :white_check_mark: |
-| 1.3.x   | :white_check_mark: |
+| 2.0.x   | :white_check_mark: |
+| < 2.0   | :x:                |
 
 ## Reporting a Vulnerability
 

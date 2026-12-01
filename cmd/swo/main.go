@@ -19,7 +19,7 @@ import (
 )
 
 // Automatically updated by goreleaser in CI
-var version = "v1.3.9"
+var version = "v2.0.0"
 
 func main() {
 	app := &cli.App{
