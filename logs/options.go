@@ -36,6 +36,7 @@ var (
 		time.StampMilli,
 		time.StampNano,
 		time.DateTime,
+		"2006-01-02T15:04:05", // also accepts fractional seconds
 		time.DateOnly,
 		time.TimeOnly,
 		"2006-01-02 15:04:05",

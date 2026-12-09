@@ -98,6 +98,21 @@ func TestParseTime(t *testing.T) {
 			expected: inLocal(time.Date(2000, 1, 1, 12, 13, 14, 0, time.Local)),
 		},
 		{
+			name:     "ISO with T and no zone means local time",
+			input:    "2000-01-01T12:13:14",
+			expected: inLocal(time.Date(2000, 1, 1, 12, 13, 14, 0, time.Local)),
+		},
+		{
+			name:     "ISO with T, fractional seconds and no zone",
+			input:    "2000-01-01T12:13:14.123456789",
+			expected: inLocal(time.Date(2000, 1, 1, 12, 13, 14, 123456789, time.Local)),
+		},
+		{
+			name:     "no zone with fractional seconds",
+			input:    "2000-01-01 12:13:14.5",
+			expected: inLocal(time.Date(2000, 1, 1, 12, 13, 14, 500000000, time.Local)),
+		},
+		{
 			name:     "RFC822Z",
 			input:    "04 Feb 00 13:14 +0000",
 			expected: inLocal(time.Date(2000, 2, 4, 13, 14, 0, 0, time.UTC)),
