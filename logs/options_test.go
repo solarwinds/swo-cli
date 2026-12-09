@@ -88,6 +88,16 @@ func TestParseTime(t *testing.T) {
 			expected: inLocal(time.Date(2000, 1, 1, 12, 13, 14, 0, time.UTC)),
 		},
 		{
+			name:     "RFC3339 keeps fractional seconds",
+			input:    "2000-01-01T12:13:14.123456789Z",
+			expected: inLocal(time.Date(2000, 1, 1, 12, 13, 14, 123456789, time.UTC)),
+		},
+		{
+			name:     "no zone means local time",
+			input:    "2000-01-01 12:13:14",
+			expected: inLocal(time.Date(2000, 1, 1, 12, 13, 14, 0, time.Local)),
+		},
+		{
 			name:     "RFC822Z",
 			input:    "04 Feb 00 13:14 +0000",
 			expected: inLocal(time.Date(2000, 2, 4, 13, 14, 0, 0, time.UTC)),
@@ -114,9 +124,9 @@ func TestParseTime(t *testing.T) {
 	}
 }
 
-// inLocal formats t as parseTime does: RFC3339 in the machine's local zone.
+// inLocal formats t as parseTime does: RFC3339Nano in the machine's local zone.
 func inLocal(t time.Time) string {
-	return t.In(time.Local).Format(time.RFC3339)
+	return t.In(time.Local).Format(time.RFC3339Nano)
 }
 
 func TestInitRejectsFollowWithMaxTime(t *testing.T) {
@@ -132,4 +142,10 @@ func TestInitFollowSetsMaxTime(t *testing.T) {
 
 	require.NoError(t, opts.Init(nil))
 	require.NotEmpty(t, opts.maxTime)
+}
+
+func TestInitRejectsQuoteInSystem(t *testing.T) {
+	opts := &Options{system: `a" OR "b`}
+
+	require.ErrorIs(t, opts.Init(nil), errSystemQuote)
 }

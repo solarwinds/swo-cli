@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/solarwinds/swo-cli/v2/shared"
@@ -69,9 +68,10 @@ func NewClient(opts *Options) (*Client, error) {
 func (c *Client) prepareRequest(ctx context.Context, nextPage string) (*http.Request, error) {
 	var logsEndpoint string
 	var err error
-	params := url.Values{}
+	var params url.Values
 	if nextPage == "" {
 		logsEndpoint, err = url.JoinPath(c.opts.APIURL, "v1/logs")
+		params = c.opts.searchParams()
 		if c.opts.follow {
 			params.Add("direction", "tail")
 		} else {
@@ -79,32 +79,6 @@ func (c *Client) prepareRequest(ctx context.Context, nextPage string) (*http.Req
 		}
 
 		params.Add("pageSize", "1000")
-
-		if c.opts.group != "" {
-			params.Add("group", c.opts.group)
-		}
-		if c.opts.minTime != "" {
-			params.Add("startTime", c.opts.minTime)
-		}
-		if c.opts.maxTime != "" {
-			params.Add("endTime", c.opts.maxTime)
-		}
-
-		var filter string
-		if c.opts.system != "" {
-			filter = fmt.Sprintf(`host:"%s"`, c.opts.system)
-		}
-		if len(c.opts.args) != 0 {
-			if len(filter) == 0 {
-				filter = strings.Join(c.opts.args, " ")
-			} else {
-				filter = filter + " " + strings.Join(c.opts.args, " ")
-			}
-		}
-
-		if filter != "" {
-			params.Add("filter", filter)
-		}
 	} else {
 		u, err := url.Parse(nextPage)
 		if err != nil {
