@@ -123,6 +123,16 @@ func TestParseTime(t *testing.T) {
 			expected: inLocal(fixedTime.Add(-5 * time.Second)),
 		},
 		{
+			name:     "date only means local midnight",
+			input:    "2026-12-03",
+			expected: inLocal(time.Date(2026, 12, 3, 0, 0, 0, 0, time.Local)),
+		},
+		{
+			name:     "date only with UTC means UTC midnight",
+			input:    "2026-12-03 UTC",
+			expected: "2026-12-03T00:00:00Z",
+		},
+		{
 			name:     "append UTC at the end",
 			input:    "2024-05-13 13:00:00 UTC",
 			expected: "2024-05-13T13:00:00Z",
@@ -150,6 +160,30 @@ func TestInitRejectsFollowWithMaxTime(t *testing.T) {
 	err := opts.Init(nil)
 	require.ErrorIs(t, err, errFollowWithMaxTime)
 	require.Contains(t, err.Error(), "--follow cannot be combined with --max-time")
+}
+
+func TestInitValidatesLimit(t *testing.T) {
+	testCases := []struct {
+		name    string
+		opts    Options
+		wantErr error
+	}{
+		{name: "positive", opts: Options{limit: 1, limitSet: true}},
+		{name: "zero", opts: Options{limit: 0, limitSet: true}, wantErr: errInvalidLimit},
+		{name: "negative", opts: Options{limit: -1, limitSet: true}, wantErr: errInvalidLimit},
+		{name: "with follow", opts: Options{limit: 10, limitSet: true, follow: true}, wantErr: errFollowWithLimit},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.opts.Init(nil)
+			if tc.wantErr == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestInitFollowSetsMaxTime(t *testing.T) {

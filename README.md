@@ -121,6 +121,30 @@ GLOBAL OPTIONS:
 --version, -v             print the version
 ```
 
+### Searching logs
+
+`swo logs get [flags] [query]` prints logs that match the query, oldest first.
+
+| Flag | Description |
+|------|-------------|
+| `--min-time` | Earliest time to search from (default: `1 hour ago`). See [Time zones](#time-zones). |
+| `--max-time` | Latest time to search to. |
+| `--entity-id` | Only logs of one entity, e.g. a log group (`g-<id>`) or a host entity ID. |
+| `--system`, `-s` | Only logs from this host name. |
+| `--group`, `-g` | Group name to search. |
+| `--limit` | Stop after printing this many results. Must be positive. Default: no limit. |
+| `--json`, `-j` | Print one JSON object per line. |
+| `--follow`, `-f` | Live tailing, see [Live tailing](#live-tailing). |
+
+Without `--limit`, `swo logs get` fetches every page of results. With
+`--limit N`, it stops after N results, in both text and `--json` output. When
+it stops early, it prints `output limited to N results; more may be available`
+on stderr, so a script can report "at least N" matches:
+
+```bash
+swo logs get --min-time '1 hour ago' --limit 500 --json error
+```
+
 ### Count, pivot, and summarize
 
 To count the number of matches, pipe to `wc -l`. For example, count how
@@ -181,7 +205,7 @@ accepts optional arguments, invokes `swo` with any arguments, and pipes
 output to that command. For example, this `swocolor` function will pipe to `lnav`:
 
 ```bash
-function swocolor() { swo logs -f $* | lnav; }
+function swocolor() { swo logs get -f $* | lnav; }
 ```
 
 Add the `function` line to your `~/.bashrc`. It can be invoked with search
@@ -194,7 +218,8 @@ swocolor 1.2.3 Failure
 ### Live tailing
 
 `swo logs get -f` follows new log messages as they arrive. It cannot be
-combined with `--max-time`; use `--min-time` to choose where tailing starts.
+combined with `--max-time` or `--limit`; use `--min-time` to choose where
+tailing starts.
 
 ### Negation-only queries
 
@@ -221,6 +246,9 @@ messages beginning from 1 PM UTC:
 ```bash
 swo logs get --min-time "2024-04-27 13:00:00 UTC"
 ```
+
+A date without a time, such as `2026-12-03`, means midnight at the start of
+that day in the local time zone; `2026-12-03 UTC` means midnight UTC.
 
 Output timestamps will still be in the local PC time zone.
 
