@@ -139,3 +139,38 @@ func TestTruncateKeepsValidUTF8(t *testing.T) {
 	require.Equal(t, "a...(truncated)", got)
 	require.True(t, utf8.ValidString(got))
 }
+
+func TestDoReturnsAPIError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte("{\"message\":\"bad\\u001b[2J query\",\"code\":\"InvalidRequest\"}\n"))
+	}))
+	t.Cleanup(server.Close)
+
+	req, err := NewRequest(context.Background(), http.MethodGet, server.URL, "token", nil)
+	require.NoError(t, err)
+
+	_, err = Do(NewHTTPClient(), req)
+	require.ErrorIs(t, err, ErrInvalidAPIResponse)
+
+	var apiErr *APIError
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+	require.Equal(t, "bad [2J query", apiErr.Message)
+	require.Contains(t, err.Error(), "received non-2xx status code: 400, response body: ")
+	require.NotContains(t, err.Error(), "\n")
+}
+
+func TestSanitize(t *testing.T) {
+	require.Equal(t, "a b c d", Sanitize("a\x1bb\nc\x07d"))
+	require.Equal(t, "héllo 世界", Sanitize("héllo 世界"))
+	require.Equal(t, "x y", Sanitize("x\xffy"))
+}
+
+func TestNewAPIErrorLargeBody(t *testing.T) {
+	body := []byte(`{"message":"ignored","pad":"` + strings.Repeat("x", maxErrorDecodeLen) + `"}`)
+
+	e := newAPIError(http.StatusBadGateway, body)
+	require.LessOrEqual(t, len(e.Body), maxErrorBodyLen+len("...(truncated)"))
+	require.Equal(t, e.Body, e.Message)
+}

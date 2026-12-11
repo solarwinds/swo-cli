@@ -1,14 +1,18 @@
 package shared
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -20,6 +24,8 @@ const (
 	MaxResponseBodySize int64 = 32 << 20
 	// maxErrorBodyLen is how much of an error response body is included in error messages.
 	maxErrorBodyLen = 512
+	// maxErrorDecodeLen caps how much of an error body is parsed as JSON.
+	maxErrorDecodeLen = 64 << 10
 )
 
 var (
@@ -80,7 +86,7 @@ func Do(client *http.Client, req *http.Request) ([]byte, error) {
 	slog.Debug("Response body", "length_bytes", len(content))
 
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, fmt.Errorf("%w: %d, response body: %s", ErrInvalidAPIResponse, response.StatusCode, truncate(content, maxErrorBodyLen))
+		return nil, newAPIError(response.StatusCode, content)
 	}
 
 	if tooLarge {
@@ -88,6 +94,48 @@ func Do(client *http.Client, req *http.Request) ([]byte, error) {
 	}
 
 	return content, nil
+}
+
+// APIError is a non-2xx API response. It matches ErrInvalidAPIResponse with errors.Is.
+type APIError struct {
+	StatusCode int
+	// Body is the response body, sanitized and truncated for display.
+	Body string
+	// Message is the "message" field of a JSON error body, or Body if there is none.
+	Message string
+}
+
+func newAPIError(statusCode int, body []byte) *APIError {
+	trimmed := bytes.TrimSpace(body)
+	e := &APIError{StatusCode: statusCode, Body: Sanitize(truncate(trimmed, maxErrorBodyLen))}
+	e.Message = e.Body
+
+	var payload struct {
+		Message string `json:"message"`
+	}
+	if len(trimmed) <= maxErrorDecodeLen && json.Unmarshal(trimmed, &payload) == nil && strings.TrimSpace(payload.Message) != "" {
+		e.Message = truncate([]byte(Sanitize(payload.Message)), maxErrorBodyLen)
+	}
+
+	return e
+}
+
+func (e *APIError) Error() string {
+	return fmt.Sprintf("%s: %d, response body: %s", ErrInvalidAPIResponse, e.StatusCode, e.Body)
+}
+
+func (e *APIError) Unwrap() error {
+	return ErrInvalidAPIResponse
+}
+
+// Sanitize replaces control and other non-printable characters so server text cannot drive the terminal.
+func Sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || (!unicode.IsPrint(r) && r != ' ') {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 func transportError(req *http.Request, msg string, err error) error {
