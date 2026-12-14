@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/solarwinds/swo-cli/v2/shared"
@@ -27,12 +29,17 @@ var (
 type Client struct {
 	opts           *Options
 	httpClient     *http.Client
-	output         *os.File
+	output         io.Writer
+	errOutput      io.Writer
 	followInterval time.Duration
 }
 
-// defaultFollowInterval is how long follow mode waits after an empty page.
-const defaultFollowInterval = 2 * time.Second
+const (
+	// defaultFollowInterval is how long follow mode waits after an empty page.
+	defaultFollowInterval = 2 * time.Second
+	// maxPageSize is the largest page the logs API returns.
+	maxPageSize = 1000
+)
 
 type log struct {
 	Time     time.Time `json:"time"`
@@ -61,6 +68,7 @@ func NewClient(opts *Options) (*Client, error) {
 		httpClient:     shared.NewHTTPClient(),
 		opts:           opts,
 		output:         os.Stdout,
+		errOutput:      os.Stderr,
 		followInterval: defaultFollowInterval,
 	}, nil
 }
@@ -78,7 +86,11 @@ func (c *Client) prepareRequest(ctx context.Context, nextPage string) (*http.Req
 			params.Add("direction", "forward")
 		}
 
-		params.Add("pageSize", "1000")
+		pageSize := maxPageSize
+		if c.opts.limit > 0 {
+			pageSize = min(c.opts.limit, maxPageSize)
+		}
+		params.Add("pageSize", strconv.Itoa(pageSize))
 	} else {
 		u, err := url.Parse(nextPage)
 		if err != nil {
@@ -160,6 +172,7 @@ func (c *Client) getLogs(ctx context.Context, nextPage string) (*getLogsResponse
 func (c *Client) Run(ctx context.Context) error {
 	var nextPage string
 	seen := shared.PageGuard{}
+	printed := 0
 
 	for {
 		logs, err := c.getLogs(ctx, nextPage)
@@ -167,9 +180,22 @@ func (c *Client) Run(ctx context.Context) error {
 			return err
 		}
 
-		err = c.printResult(logs.Logs)
+		page := logs.Logs
+		if c.opts.limit > 0 && len(page) > c.opts.limit-printed {
+			page = page[:c.opts.limit-printed]
+		}
+
+		err = c.printResult(page)
 		if err != nil {
 			return fmt.Errorf("failed to print result: %w", err)
+		}
+		printed += len(page)
+
+		if c.opts.limit > 0 && printed >= c.opts.limit {
+			if len(page) < len(logs.Logs) || logs.NextPage != "" {
+				_, _ = fmt.Fprintf(c.errOutput, "output limited to %d results; more may be available\n", c.opts.limit)
+			}
+			return nil
 		}
 
 		if c.opts.follow && len(logs.Logs) == 0 {

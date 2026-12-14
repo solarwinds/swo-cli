@@ -56,7 +56,22 @@ func TestPrepareRequest(t *testing.T) {
 		{
 			name:           "default request",
 			options:        &Options{BaseOptions: shared.BaseOptions{Token: "123456"}},
-			expectedValues: map[string][]string{},
+			expectedValues: map[string][]string{"pageSize": {"1000"}},
+		},
+		{
+			name:           "small limit shrinks page size",
+			options:        &Options{BaseOptions: shared.BaseOptions{Token: "123456"}, limit: 5, limitSet: true},
+			expectedValues: map[string][]string{"pageSize": {"5"}},
+		},
+		{
+			name:           "large limit keeps max page size",
+			options:        &Options{BaseOptions: shared.BaseOptions{Token: "123456"}, limit: 5000, limitSet: true},
+			expectedValues: map[string][]string{"pageSize": {"1000"}},
+		},
+		{
+			name:           "entity id",
+			options:        &Options{BaseOptions: shared.BaseOptions{Token: "123456"}, entityID: "g-123"},
+			expectedValues: map[string][]string{"entityId": {"g-123"}},
 		},
 		{
 			name: "custom count group startTime and endTime",

@@ -18,6 +18,8 @@ var (
 	errMaxTimeFlag       = errors.New("failed to parse --max-time flag")
 	errFollowWithMaxTime = errors.New("--follow cannot be combined with --max-time")
 	errSystemQuote       = errors.New(`--system must not contain a double quote (")`)
+	errFollowWithLimit   = errors.New("--follow cannot be combined with --limit")
+	errInvalidLimit      = errors.New("--limit must be a positive number")
 
 	timeLayouts = []string{
 		time.Layout,
@@ -52,6 +54,9 @@ type Options struct {
 	system             string
 	maxTime            string
 	minTime            string
+	entityID           string
+	limit              int
+	limitSet           bool
 	json               bool
 	follow             bool
 }
@@ -62,6 +67,15 @@ func (opts *Options) Init(args []string) error {
 
 	if opts.follow && opts.maxTime != "" {
 		return errFollowWithMaxTime
+	}
+
+	if opts.limitSet {
+		if opts.limit < 1 {
+			return errInvalidLimit
+		}
+		if opts.follow {
+			return errFollowWithLimit
+		}
 	}
 
 	// --system is wrapped in quotes in the filter, so a quote would change the query.
@@ -105,6 +119,9 @@ func (opts *Options) searchParams() url.Values {
 	params := url.Values{}
 	if opts.group != "" {
 		params.Add("group", opts.group)
+	}
+	if opts.entityID != "" {
+		params.Add("entityId", opts.entityID)
 	}
 	if opts.minTime != "" {
 		params.Add("startTime", opts.minTime)
