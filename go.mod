@@ -1,6 +1,6 @@
 module github.com/solarwinds/swo-cli/v2
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/olebedev/when v1.1.0
