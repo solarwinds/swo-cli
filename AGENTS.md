@@ -11,6 +11,7 @@ This is a public repository. Never put internal references in code, comments, co
 - `logs/` - `logs get` command, options and API client.
 - `entities/` - `entities` commands, options and API client.
 - `shared/` - helpers used by several commands (e.g. slog setup).
+- `skills/<name>/SKILL.md` - agent skills for using `swo`; `cmd/swo/skill_test.go` checks their frontmatter and that every command and flag they use exists.
 - `scripts/sign-windows.sh` - Windows code signing hook used by GoReleaser.
 - `.github/workflows/` - CI (`ci.yml`), release (`release.yml`), CodeQL.
 
@@ -66,7 +67,7 @@ Do not change signing/notarization config or release secrets without the maintai
 ## Commits, branches, PRs
 
 - Conventional Commits: `type(scope): imperative summary`.
-- Scope is optional; suggested scopes: `config`, `logs`, `entities`, `cli`, `release`, `deps`.
+- Scope is optional; suggested scopes: `config`, `logs`, `entities`, `cli`, `skills`, `release`, `deps`.
 - Breaking changes: `type(scope)!: ...` plus a `BREAKING CHANGE:` footer.
 - Branches: `type/short-desc`.
 - No internal references anywhere (see top of this file); link work items from the issue tracker side instead.
