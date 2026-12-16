@@ -117,7 +117,7 @@ swo logs get --json --limit 1000 --min-time "$START" --max-time "$END" 'severity
 
 1. Search by program first: `swo logs get --json --limit 100 --min-time "$START" --max-time "$END" 'program:checkout severity:(err crit alert emerg)'`.
 2. Nothing found: try the name as free text (`checkout severity:error`), or find its hosts with the next workflow.
-3. Show the newest records and the most frequent messages, then the first time each message appeared.
+3. Show the most frequent messages and the first time each appeared. For the latest records, search again with `--min-time` close to `$END`: results are oldest first, so a cut-off search misses the end of the range.
 
 ### Find an entity, then search its logs
 
@@ -155,7 +155,7 @@ Start the answer with the matching sentence, with full UTC times, then say what 
 - Cut off by `--limit`: "At least N matches between START and END". Never say "no logs" or give an exact count unless the search returned everything.
 - Error: explain it using the table below; do not report results.
 
-Show records as a short table (time, host, program, severity, message excerpt), newest first. Summarise patterns instead of listing hundreds of lines.
+Show records as a short table (time, host, program, severity, message excerpt), oldest first as returned. If the search was cut off, say the table covers only the start of the range. Summarise patterns instead of listing hundreds of lines.
 
 ## Errors
 
