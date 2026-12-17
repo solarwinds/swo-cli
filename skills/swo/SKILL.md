@@ -41,7 +41,8 @@ Follow these in every command, including in scripts you write:
 - No output and exit code 0 means no matches.
 - Read multi-line output with `jq -s` (slurp), not `.[]` on a wrapper object: there is no wrapper.
 - When `--limit` cuts the results short, `swo logs get` prints `output limited to N results; more may be available` on stderr. Then report "at least N matches", never an exact count.
-- Errors go to stderr with a non-zero exit code. A non-zero exit, or anything on stderr other than the `output limited` line, is an error even if some records were printed: never report it as zero or partial matches.
+- Errors go to stderr with a non-zero exit code. A non-zero exit is an error even if some records were printed: never report it as zero or partial matches.
+- Lines on stderr that start with `Warning:` are not errors: report the results and pass the warning on to the user.
 - In a pipe, the exit code is the last command's, so `jq` hides a failed search as an empty result. Pipe `swo logs get` into another command only inside `(set -o pipefail; ...)`, as the workflows below do.
 
 ## Searching logs
@@ -166,6 +167,7 @@ Show records as a short table (time, host, program, severity, message excerpt), 
 | Error | Action |
 | --- | --- |
 | `failed to find token` | No token in the environment or config file. See Credentials. |
+| `Warning: config file ... is readable or writable by other users` | Not an error. Report the results and ask the user to run `chmod 600 ~/.swo-cli.yml`. |
 | 401 | Token wrong type, revoked, or for another region. See Credentials. Never print the token. |
 | `failed to parse --min-time flag` / `--max-time` | Use RFC 3339 with `Z`, or the ` UTC` suffix. |
 | `Group does not exist` | Ask the user for the exact log group name. |
