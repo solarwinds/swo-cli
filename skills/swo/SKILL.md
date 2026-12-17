@@ -14,6 +14,7 @@ Follow these in every command, including in scripts you write:
 - Never use `--follow` (`-f`). It tails forever.
 - Always pass `--json` and parse JSON. Never parse the human-readable output.
 - For `swo logs get`, always pass `--limit`, and both `--min-time` and `--max-time` as RFC 3339 UTC (`2026-01-31T10:00:00Z`) or with the ` UTC` suffix (`2026-01-31 10:00:00 UTC`). Without a zone, times are read in the machine's local time zone.
+- An empty `--min-time` or `--max-time` silently removes that bound. Shell variables may not survive between commands, so set `START` and `END` in the same command that uses them, and write them as `"${START:?}"` and `"${END:?}"` so an unset one stops the command.
 - Put all flags before the search query. A flag after the query becomes part of the query text: `--json` there changes the search, usually to no matches, and turns off JSON output.
 - Run one command at a time; never run searches in parallel or in a loop without a stop condition.
 - `swo entities update` changes tags. Run it only when the user explicitly asks, and confirm the exact command first.
@@ -26,7 +27,7 @@ Follow these in every command, including in scripts you write:
 - Never pass `--api-token`, never print, echo or write the token, never ask for it in chat. If the user pastes a token, do not use or repeat it; suggest rotating it.
 - Some agents (for example Codex) remove environment variables whose names contain `TOKEN` before running commands. There, use the config file.
 - Check setup without revealing the value: `[ -n "$SWO_API_TOKEN" ] && echo token set || echo token not in env; ls -l ~/.swo-cli.yml`.
-- If neither is set, or a command fails with 401, tell the user to create an API token (SolarWinds Observability: Settings > API Tokens; an ingestion token does not work), set the variables or the config file, and check that `SWO_API_URL` matches the organization's region, for example `https://api.eu-01.cloud.solarwinds.com`. A token used against another region returns 401.
+- If neither is set (`failed to find token`), or a command fails with 401, tell the user to create an API token (SolarWinds Observability: Settings > API Tokens; an ingestion token does not work), set the variables or the config file, and check that `SWO_API_URL` matches the organization's region, for example `https://api.eu-01.cloud.solarwinds.com`. A token used against another region returns 401.
 
 ## Output
 
@@ -40,14 +41,15 @@ Follow these in every command, including in scripts you write:
 - No output and exit code 0 means no matches.
 - Read multi-line output with `jq -s` (slurp), not `.[]` on a wrapper object: there is no wrapper.
 - When `--limit` cuts the results short, `swo logs get` prints `output limited to N results; more may be available` on stderr. Then report "at least N matches", never an exact count.
-- Errors go to stderr with a non-zero exit code.
+- Errors go to stderr with a non-zero exit code. A non-zero exit, or anything on stderr other than the `output limited` line, is an error even if some records were printed: never report it as zero or partial matches.
+- In a pipe, the exit code is the last command's, so `jq` hides a failed search as an empty result. Pipe `swo logs get` into another command only inside `(set -o pipefail; ...)`, as the workflows below do.
 
 ## Searching logs
 
 ```bash
 END=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 START=$(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
-swo logs get --json --limit 100 --min-time "$START" --max-time "$END" 'program:checkout severity:error'
+swo logs get --json --limit 100 --min-time "${START:?}" --max-time "${END:?}" 'program:checkout severity:error'
 ```
 
 | Flag | Use |
@@ -58,7 +60,7 @@ swo logs get --json --limit 100 --min-time "$START" --max-time "$END" 'program:c
 | `--group NAME`, `-g` | Only one log group, by its full name. |
 | `--entity-id ID` | Only one entity: a host entity ID, or `g-<log group id>` for a log group. |
 
-Pass the query as one single-quoted argument. Start it with `--` when it starts with `-`: `swo logs get --json --limit 100 --min-time "$START" --max-time "$END" -- '-healthcheck timeout'`.
+Pass the query as one single-quoted argument. Start it with `--` when it starts with `-`: `swo logs get --json --limit 100 --min-time "${START:?}" --max-time "${END:?}" -- '-healthcheck timeout'`.
 
 Approach:
 
@@ -94,7 +96,7 @@ swo entities list --json --type Host --name web | head -n 50
 swo entities get --json --id <ENTITY_ID>
 ```
 
-`swo entities list` needs `--type` and fetches every page, so always add `--name` when you know part of the name, and cut the output with `head`. `--name` is a case-insensitive substring of `displayName`, not of `name` (for cloud hosts `name` is often an instance ID).
+`swo entities list` needs `--type` and fetches every page, so always add `--name` when you know part of the name, and cut the output with `head`. Output cut by `head` is a preview, not a full list; do not add `pipefail` there, since `head` closing the pipe early is expected. `--name` is a case-insensitive substring of `displayName`, not of `name` (for cloud hosts `name` is often an instance ID).
 
 ## Workflows
 
@@ -105,37 +107,39 @@ Each workflow is independent. Replace `START`, `END` and names with the user's v
 Start with errors and worse. Repeating warnings can fill the limit within minutes, and because results are oldest first, a cut-off summary covers only the start of the range. Search warnings separately, over a shorter range, only when needed.
 
 ```bash
-swo logs get --json --limit 1000 --min-time "$START" --max-time "$END" 'severity:(err crit alert emerg)' |
+(set -o pipefail
+swo logs get --json --limit 1000 --min-time "${START:?}" --max-time "${END:?}" 'severity:(err crit alert emerg)' |
   jq -s '{count: length, first: .[0].time, last: .[-1].time,
     by_severity: (group_by(.severity) | map({(.[0].severity): length}) | add),
     by_host: (group_by(.hostname) | map({(.[0].hostname): length}) | add),
     by_program: (group_by(.program) | map({(.[0].program): length}) | add),
-    top_messages: (group_by(.message[0:80]) | map({message: .[0].message[0:200], count: length}) | sort_by(-.count) | .[:10])}'
+    top_messages: (group_by(.message[0:80]) | map({message: .[0].message[0:200], count: length}) | sort_by(-.count) | .[:10])}')
 ```
 
 ### Investigate errors on a service
 
-1. Search by program first: `swo logs get --json --limit 100 --min-time "$START" --max-time "$END" 'program:checkout severity:(err crit alert emerg)'`.
+1. Search by program first: `swo logs get --json --limit 100 --min-time "${START:?}" --max-time "${END:?}" 'program:checkout severity:(err crit alert emerg)'`.
 2. Nothing found: try the name as free text (`checkout severity:error`), or find its hosts with the next workflow.
 3. Show the most frequent messages and the first time each appeared. For the latest records, search again with `--min-time` close to `$END`: results are oldest first, so a cut-off search misses the end of the range.
 
 ### Find an entity, then search its logs
 
 1. `swo entities list --json --type Host --name web-01 | head -n 20`, and pick the entity by `displayName`.
-2. Search its logs by exact host name: `swo logs get --json --limit 100 --min-time "$START" --max-time "$END" -s web-01 'severity:error'`, or by ID: `swo logs get --json --limit 100 --min-time "$START" --max-time "$END" --entity-id <ENTITY_ID>`.
+2. Search its logs by exact host name: `swo logs get --json --limit 100 --min-time "${START:?}" --max-time "${END:?}" -s web-01 'severity:error'`, or by ID: `swo logs get --json --limit 100 --min-time "${START:?}" --max-time "${END:?}" --entity-id <ENTITY_ID>`.
 3. No logs: the host name in the logs can differ from the entity name. Try `host:web` in the query.
 
 ### Summarize errors by host
 
 ```bash
-swo logs get --json --limit 1000 --min-time "$START" --max-time "$END" 'severity:error' |
-  jq -s 'group_by(.hostname) | map({host: .[0].hostname, count: length, first: .[0].time, last: .[-1].time}) | sort_by(-.count)'
+(set -o pipefail
+swo logs get --json --limit 1000 --min-time "${START:?}" --max-time "${END:?}" 'severity:error' |
+  jq -s 'group_by(.hostname) | map({host: .[0].hostname, count: length, first: .[0].time, last: .[-1].time}) | sort_by(-.count)')
 ```
 
 ### Find entities in maintenance
 
 ```bash
-swo entities list --json --type Host | jq -c 'select(.inMaintenance) | {id, name}' | head -n 50
+swo entities list --json --type Host | jq -c 'select(.inMaintenance) | {id, name, displayName}' | head -n 50
 ```
 
 Repeat for other types from `swo entities list-types --json` only when the user asks.
@@ -161,7 +165,8 @@ Show records as a short table (time, host, program, severity, message excerpt), 
 
 | Error | Action |
 | --- | --- |
-| 401 | Token missing, wrong type, or another region. See Credentials. Never print the token. |
+| `failed to find token` | No token in the environment or config file. See Credentials. |
+| 401 | Token wrong type, revoked, or for another region. See Credentials. Never print the token. |
 | `failed to parse --min-time flag` / `--max-time` | Use RFC 3339 with `Z`, or the ` UTC` suffix. |
 | `Group does not exist` | Ask the user for the exact log group name. |
 | `response body too large`, `Response is too large`, `request to SWO timed out` | Use a smaller `--limit`, a narrower query or a shorter range. |
