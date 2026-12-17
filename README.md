@@ -109,9 +109,10 @@ VERSION:
    v2.0.0
 
 COMMANDS:
-   logs      SolarWinds Observability logs
-   entities  Retrieve and manage entities from SolarWinds Observability
-   help, h   Shows a list of commands or help for one command
+   logs           SolarWinds Observability logs
+   entities       Retrieve and manage entities from SolarWinds Observability
+   install-skill  Install the swo agent skill for Claude Code, Codex, Cursor and other agents
+   help, h        Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:
    --api-url value           URL of the SWO API (must be https://) (default: "https://api.na-01.cloud.solarwinds.com")
@@ -316,13 +317,28 @@ swo entities update --id e-1234567890 --tag env=prod --tag 'owners=alice,bob' --
 coding agents to search logs and look up entities with `swo`: bounded time
 ranges, `--limit`, `--json` output, the search syntax and common workflows.
 
-To install it manually:
+To install it:
 
 1. Install `swo` and make sure it is on your `PATH` (`swo --version`).
-2. Copy the skill folder into your agent's skills folder, either in the project or
-   in your home directory for all projects:
-   - Claude Code: `.claude/skills/swo/SKILL.md`
-   - Codex, GitHub Copilot and other agents that read `.agents/skills`: `.agents/skills/swo/SKILL.md`
+2. Run `swo install-skill`. It writes the skill bundled with your `swo` version to
+   your home directory, for all projects, and prints each folder it wrote:
+   - Claude Code: `~/.claude/skills/swo/SKILL.md`
+   - Codex, Cursor, GitHub Copilot and other agents that read `.agents/skills`: `~/.agents/skills/swo/SKILL.md`
+
+   | Flag | Meaning |
+   |------|---------|
+   | `--dir <path>` | Install under `<path>` instead of the home directory, e.g. `--dir .` for `./.claude/skills/swo/` and `./.agents/skills/swo/` in the current project |
+   | `--dry-run` | Print what would be written without changing anything |
+   | `--force` | Overwrite a `SKILL.md` you modified |
+
+   Run it again after upgrading `swo` to update the skill; it prints `up to date`
+   when nothing changed. It records what it wrote in `.swo-install.json` next to
+   the skill. If you edited `SKILL.md`, or it was copied there by hand, it is
+   left unchanged, the command says so and exits with status 1; pass `--force`
+   to replace it. No API token is needed.
+
+   To install by hand instead, copy [`skills/swo/SKILL.md`](skills/swo/SKILL.md)
+   to the same paths, in your home directory or in a project.
 3. Configure the token as described in [Configuration](#configuration). Use a
    dedicated API token for the agent so you can revoke it on its own. Codex
    removes environment variables whose names contain `TOKEN` before it runs

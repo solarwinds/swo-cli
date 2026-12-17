@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"testing"
@@ -47,4 +49,23 @@ func TestNotifyContextStopWithoutSignal(t *testing.T) {
 
 	assert.ErrorIs(t, ctx.Err(), context.Canceled)
 	assert.Nil(t, received())
+}
+
+func TestInstallSkillNeedsNoToken(t *testing.T) {
+	t.Setenv("SWO_API_TOKEN", "")
+	t.Setenv("SWO_API_URL", "")
+	dir := t.TempDir()
+
+	app := newApp()
+	app.Writer, app.ErrWriter = io.Discard, io.Discard
+	err := app.Run([]string{"swo", "-c", filepath.Join(dir, "missing.yml"), "install-skill", "--dir", dir})
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(dir, ".claude", "skills", "swo", "SKILL.md"))
+
+	for _, help := range []string{"help", "h"} {
+		require.NoError(t, app.Run([]string{"swo", "-c", filepath.Join(dir, "missing.yml"), help, "install-skill"}), help)
+	}
+
+	err = app.Run([]string{"swo", "-c", filepath.Join(dir, "missing.yml"), "logs", "get", "x"})
+	assert.ErrorContains(t, err, "failed to find token", "other commands still need a token")
 }
