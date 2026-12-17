@@ -80,6 +80,13 @@ func TestCheckSkillCommands(t *testing.T) {
 		{"logs get without --min-time", "`swo logs get --json --limit 5 --max-time b x`", "swo logs get: missing --min-time"},
 		{"logs get without --max-time", "`swo logs get --json --limit 5 --min-time a x`", "swo logs get: missing --max-time"},
 		{"logs get with --follow", "`swo logs get -f --json --limit 5 --min-time a x`", "swo logs get: never use --follow"},
+		{"value flag without value", "`swo logs get --json --min-time a --max-time b --limit`", `swo logs get: missing value for "--limit"`},
+		{"api token", "`swo --api-token x logs get --json --limit 5 --min-time a --max-time b x`", "swo: never pass --api-token"},
+		{"json turned off", "`swo logs get --json=false --limit 5 --min-time a --max-time b x`", "swo logs get: missing --json"},
+		{"empty min-time", "`swo logs get --json --limit 5 --min-time= --max-time b x`", "swo logs get: missing --min-time"},
+		{"empty quoted max-time", "`swo logs get --json --limit 5 --min-time a --max-time \"\" x`", "swo logs get: missing --max-time"},
+		{"unguarded variable", "`swo logs get --json --limit 5 --min-time \"$START\" --max-time b x`", `swo logs get: --min-time "$START" can expand to empty; use "${START:?}"`},
+		{"bare logs get in code block", "```bash\nswo logs get\n```\n", "swo logs get: missing --json"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,6 +97,7 @@ func TestCheckSkillCommands(t *testing.T) {
 	valid := "```bash\n" +
 		"swo logs get --min-time '1 hour ago' --max-time now --limit 100 --json -s web-01 -- -healthcheck \"a --b\"\n" +
 		"swo logs get --json --limit=5 --min-time=a --max-time b 'severity:error' | jq -c '{time, message}'\n" +
+		"(set -o pipefail; swo logs get --json --limit 5 --min-time \"${START:?}\" --max-time \"${END:?}\" x | jq -s length)\n" +
 		"swo -c ~/.swo-cli.yml entities list -t Host -n web --json | head -n 50\n" +
 		"```\n" +
 		"Never pass `--api-token` or `--follow` (`-f`); `swo entities list-types --json` prints one object.\n" +

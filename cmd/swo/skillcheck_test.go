@@ -9,12 +9,15 @@ import (
 
 	cli "github.com/urfave/cli/v2"
 	"gopkg.in/yaml.v3"
+
+	"github.com/solarwinds/swo-cli/v2/config"
 )
 
 var (
 	skillNamePattern = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
 	inlineCode       = regexp.MustCompile("`([^`\n]+)`")
 	proseFlag        = regexp.MustCompile(`^(--[[:alpha:]][[:alnum:]-]*|-[[:alpha:]])(\s|$)`)
+	guardedVar       = regexp.MustCompile(`^\$\{[[:alpha:]_][[:alnum:]_]*:\?[^}]*\}$`)
 
 	// logsGetRequired are the flags every `swo logs get` example in a skill must pass, so agents run bounded JSON searches.
 	logsGetRequired = []string{"json", "limit", "min-time", "max-time"}
@@ -74,11 +77,11 @@ func checkSkillCommands(doc string, app *cli.App) []string {
 			continue
 		}
 		if inFence {
-			problems = append(problems, checkCommandLine(line, app)...)
+			problems = append(problems, checkCommandLine(line, app, true)...)
 			continue
 		}
 		for _, m := range inlineCode.FindAllStringSubmatch(line, -1) {
-			problems = append(problems, checkCommandLine(m[1], app)...)
+			problems = append(problems, checkCommandLine(m[1], app, false)...)
 			prose = append(prose, m[1])
 		}
 	}
@@ -108,21 +111,22 @@ func allFlagNames(flags []cli.Flag, commands []*cli.Command) map[string]bool {
 }
 
 // checkCommandLine parses each swo invocation in a shell line the way urfave/cli would.
-func checkCommandLine(line string, app *cli.App) []string {
+// inFence is true for lines of a fenced code block, where every invocation is an example to run.
+func checkCommandLine(line string, app *cli.App, inFence bool) []string {
 	var problems []string
 	for _, args := range swoInvocations(shellWords(line)) {
-		problems = append(problems, checkInvocation(args, app)...)
+		problems = append(problems, checkInvocation(args, app, inFence)...)
 	}
 	return problems
 }
 
-func checkInvocation(args []shellWord, app *cli.App) []string {
+func checkInvocation(args []shellWord, app *cli.App, inFence bool) []string {
 	path := "swo"
 	flags := append(slices.Clone(app.Flags), cli.HelpFlag, cli.VersionFlag)
 	commands := app.Commands
 	var problems []string
 	querySeen := false
-	used := map[string]bool{}
+	values := map[string]string{}
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -130,7 +134,7 @@ func checkInvocation(args []shellWord, app *cli.App) []string {
 			break
 		}
 		if !arg.quoted && len(arg.text) > 1 && strings.HasPrefix(arg.text, "-") {
-			name, _, hasValue := strings.Cut(strings.TrimLeft(arg.text, "-"), "=")
+			name, value, hasValue := strings.Cut(strings.TrimLeft(arg.text, "-"), "=")
 			if querySeen {
 				problems = append(problems, fmt.Sprintf("%s: flag %q after the query is searched as text", path, arg.text))
 				continue
@@ -140,10 +144,20 @@ func checkInvocation(args []shellWord, app *cli.App) []string {
 				problems = append(problems, fmt.Sprintf("%s: unknown flag %q", path, strings.SplitN(arg.text, "=", 2)[0]))
 				continue
 			}
-			used[canonical] = true
-			if takesValue && !hasValue {
-				i++
+			if canonical == config.TokenContextKey {
+				problems = append(problems, path+": never pass --api-token")
 			}
+			if takesValue && !hasValue {
+				if i+1 >= len(args) {
+					problems = append(problems, fmt.Sprintf("%s: missing value for %q", path, arg.text))
+					continue
+				}
+				i++
+				value = args[i].text
+			} else if !takesValue && !hasValue {
+				value = "true"
+			}
+			values[canonical] = value
 			continue
 		}
 		if len(commands) == 0 {
@@ -159,14 +173,20 @@ func checkInvocation(args []shellWord, app *cli.App) []string {
 		commands = cmd.Subcommands
 	}
 
-	// A bare `swo logs get` names the command in prose; any arguments make it an example to run.
-	if path == "swo logs get" && len(args) > 2 {
+	// A bare `swo logs get` in prose names the command; in a code block or with arguments it is an example to run.
+	if path == "swo logs get" && (inFence || len(args) > 2) {
 		for _, name := range logsGetRequired {
-			if !used[name] {
+			if v, ok := values[name]; !ok || v == "" || v == "false" {
 				problems = append(problems, fmt.Sprintf("%s: missing --%s", path, name))
 			}
 		}
-		if used["follow"] {
+		for _, name := range []string{"min-time", "max-time"} {
+			if v := values[name]; strings.HasPrefix(v, "$") && !guardedVar.MatchString(v) {
+				variable := strings.Trim(v, "${}")
+				problems = append(problems, fmt.Sprintf(`%s: --%s %q can expand to empty; use "${%s:?}"`, path, name, v, variable))
+			}
+		}
+		if v, ok := values["follow"]; ok && v != "false" {
 			problems = append(problems, path+": never use --follow")
 		}
 	}
