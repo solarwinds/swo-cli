@@ -86,6 +86,7 @@ func TestCheckSkillCommands(t *testing.T) {
 		{"empty min-time", "`swo logs get --json --limit 5 --min-time= --max-time b x`", "swo logs get: missing --min-time"},
 		{"empty quoted max-time", "`swo logs get --json --limit 5 --min-time a --max-time \"\" x`", "swo logs get: missing --max-time"},
 		{"unguarded variable", "`swo logs get --json --limit 5 --min-time \"$START\" --max-time b x`", `swo logs get: --min-time "$START" can expand to empty; use "${START:?}"`},
+		{"command substitution", "`swo logs get --json --limit 5 --min-time \"$(date -u)\" --max-time b x`", `swo logs get: --min-time from a command substitution can expand to empty; assign it to a variable and use "${VAR:?}"`},
 		{"bare logs get in code block", "```bash\nswo logs get\n```\n", "swo logs get: missing --json"},
 	}
 	for _, tt := range tests {

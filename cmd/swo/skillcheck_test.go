@@ -181,7 +181,12 @@ func checkInvocation(args []shellWord, app *cli.App, inFence bool) []string {
 			}
 		}
 		for _, name := range []string{"min-time", "max-time"} {
-			if v := values[name]; strings.HasPrefix(v, "$") && !guardedVar.MatchString(v) {
+			v := values[name]
+			if strings.HasPrefix(v, "$(") || strings.HasPrefix(v, "`") {
+				problems = append(problems, fmt.Sprintf(`%s: --%s from a command substitution can expand to empty; assign it to a variable and use "${VAR:?}"`, path, name))
+				continue
+			}
+			if strings.HasPrefix(v, "$") && !guardedVar.MatchString(v) {
 				variable := strings.Trim(v, "${}")
 				problems = append(problems, fmt.Sprintf(`%s: --%s %q can expand to empty; use "${%s:?}"`, path, name, v, variable))
 			}
