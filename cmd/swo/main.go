@@ -22,7 +22,20 @@ import (
 var version = "v2.0.0"
 
 func main() {
-	app := &cli.App{
+	ctx, received, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := newApp().RunContext(ctx, os.Args)
+	stop()
+
+	if sig := received(); sig != nil && errors.Is(err, context.Canceled) {
+		os.Exit(signalExitCode(sig))
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func newApp() *cli.App {
+	return &cli.App{
 		Name:    "swo",
 		Usage:   "SolarWinds Observability Command-Line Interface",
 		Version: version,
@@ -58,17 +71,6 @@ func main() {
 			}
 			return nil
 		},
-	}
-
-	ctx, received, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := app.RunContext(ctx, os.Args)
-	stop()
-
-	if sig := received(); sig != nil && errors.Is(err, context.Canceled) {
-		os.Exit(signalExitCode(sig))
-	}
-	if err != nil {
-		log.Fatal(err)
 	}
 }
 

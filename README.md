@@ -99,26 +99,27 @@ HTTP. The only exception is `http://` to a loopback address (`localhost`,
 
 ```bash
 $ swo --help
-
 NAME:
-swo - SolarWinds Observability Command-Line Interface
+   swo - SolarWinds Observability Command-Line Interface
 
 USAGE:
-swo [global options] command [command options]
+   swo [global options] command [command options]
 
 VERSION:
-v1.0.0
+   v2.0.0
 
 COMMANDS:
-logs     command-line search for SolarWinds Observability log management service
-help, h  Shows a list of commands or help for one command
+   logs      SolarWinds Observability logs
+   entities  Retrieve and manage entities from SolarWinds Observability
+   help, h   Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:
---api-url value           URL of the SWO API (must be https://) (default: "https://api.na-01.cloud.solarwinds.com")
---api-token value         API token (not recommended: visible in process list and shell history; prefer the SWO_API_TOKEN env var or the config file)
---config value, -c value  path to config (default: "~/.swo-cli.yml")
---help, -h                show help
---version, -v             print the version
+   --api-url value           URL of the SWO API (must be https://) (default: "https://api.na-01.cloud.solarwinds.com")
+   --api-token value         API token (not recommended: visible in process list and shell history; prefer the SWO_API_TOKEN env var or the config file)
+   --config value, -c value  path to config (default: "~/.swo-cli.yml")
+   --verbose                 enable verbose output (shows API URLs and debug info) (default: false)
+   --help, -h                show help
+   --version, -v             print the version
 ```
 
 ### Searching logs
@@ -205,7 +206,7 @@ accepts optional arguments, invokes `swo` with any arguments, and pipes
 output to that command. For example, this `swocolor` function will pipe to `lnav`:
 
 ```bash
-function swocolor() { swo logs get -f $* | lnav; }
+function swocolor() { swo logs get -f "$@" | lnav; }
 ```
 
 Add the `function` line to your `~/.bashrc`. It can be invoked with search
@@ -308,6 +309,26 @@ swo entities update --id e-1234567890 --tag env=prod --tag 'owners=alice,bob' --
 - `--remove-tag key` removes a tag. Removing a tag that is not set is not an
   error.
 - `--json` prints `{"status":"success","id":"..."}`.
+
+## Use With AI Agents
+
+[`skills/swo/SKILL.md`](skills/swo/SKILL.md) is an agent skill that teaches
+coding agents to search logs and look up entities with `swo`: bounded time
+ranges, `--limit`, `--json` output, the search syntax and common workflows.
+
+To install it manually:
+
+1. Install `swo` and make sure it is on your `PATH` (`swo --version`).
+2. Copy the skill folder into your agent's skills folder, either in the project or
+   in your home directory for all projects:
+   - Claude Code: `.claude/skills/swo/SKILL.md`
+   - Codex, GitHub Copilot and other agents that read `.agents/skills`: `.agents/skills/swo/SKILL.md`
+3. Configure the token as described in [Configuration](#configuration). Use a
+   dedicated API token for the agent so you can revoke it on its own. Codex
+   removes environment variables whose names contain `TOKEN` before it runs
+   commands, so use the config file `~/.swo-cli.yml` there.
+4. Start a new agent session and ask, for example, "any problematic logs in the
+   last hour?".
 
 ## Development & Contribute
 
