@@ -111,6 +111,13 @@ func TestInstallModified(t *testing.T) {
 		require.NoError(t, os.MkdirAll(dir, 0o750))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("copied by hand\n"), 0o600))
 	}
+	corruptSidecar := func(t *testing.T, dir string) {
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+		edited := []byte("edited\n")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "SKILL.md"), edited, 0o600))
+		bad := `{"version": 1, "sha256": "` + sha(edited) + `"}`
+		require.NoError(t, os.WriteFile(filepath.Join(dir, sidecarName), []byte(bad), 0o600))
+	}
 	symlink := func(t *testing.T, dir string) {
 		require.NoError(t, os.MkdirAll(dir, 0o750))
 		other := filepath.Join(t.TempDir(), "SKILL.md")
@@ -120,12 +127,17 @@ func TestInstallModified(t *testing.T) {
 		}
 	}
 
-	for name, setup := range map[string]func(*testing.T, string){
-		"edited after install":    edited,
-		"manual copy, no sidecar": manualCopy,
-		"symlink":                 symlink,
+	for name, tc := range map[string]struct {
+		setup  func(*testing.T, string)
+		reason string
+	}{
+		"edited after install":    {edited, "SKILL.md was modified since swo installed it"},
+		"manual copy, no sidecar": {manualCopy, "SKILL.md was not installed by swo"},
+		"corrupt sidecar":         {corruptSidecar, "cannot read " + sidecarName},
+		"symlink":                 {symlink, "SKILL.md is not a regular file"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			setup := tc.setup
 			base := t.TempDir()
 			claude, agents := targets(base)[0], targets(base)[1]
 			setup(t, agents)
@@ -134,8 +146,7 @@ func TestInstallModified(t *testing.T) {
 
 			stdout, stderr, err := run(t, Options{Base: base})
 			require.ErrorIs(t, err, errSkillModified)
-			assert.Contains(t, stderr, "skipped "+agents+": ")
-			assert.Contains(t, stderr, "--force")
+			assert.Contains(t, stderr, "skipped "+agents+": "+tc.reason+"; rerun with --force to overwrite it\n")
 			assert.NotContains(t, stdout, agents)
 			assert.FileExists(t, filepath.Join(claude, "SKILL.md"), "other targets are still installed")
 			after, err := os.ReadFile(filepath.Clean(filepath.Join(agents, "SKILL.md")))
@@ -185,6 +196,23 @@ func TestInstallSkillCommandDefaultsToHome(t *testing.T) {
 		assert.FileExists(t, filepath.Join(dir, "SKILL.md"))
 	}
 	assert.ErrorIs(t, app.Run([]string{"swo", InstallCommandName, "extra"}), errUnexpectedArg)
+}
+
+func TestInstallSkillCommandRejectsEmptyDir(t *testing.T) {
+	home := t.TempDir()
+	orig := userHomeDir
+	userHomeDir = func() (string, error) { return home, nil }
+	t.Cleanup(func() { userHomeDir = orig })
+
+	for _, dir := range []string{"", "  "} {
+		var out bytes.Buffer
+		app := &cli.App{Writer: &out, ErrWriter: &out, Commands: []*cli.Command{NewInstallSkillCommand()}}
+		err := app.Run([]string{"swo", InstallCommandName, "--force", "--dir", dir})
+		require.ErrorIs(t, err, errEmptyDir, "--dir %q", dir)
+	}
+	entries, err := os.ReadDir(home)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "an empty --dir must not fall back to the home directory")
 }
 
 func TestInstallDryRunChangesNothing(t *testing.T) {

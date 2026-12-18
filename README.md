@@ -327,15 +327,17 @@ To install it:
 
    | Flag | Meaning |
    |------|---------|
-   | `--dir <path>` | Install under `<path>` instead of the home directory, e.g. `--dir .` for `./.claude/skills/swo/` and `./.agents/skills/swo/` in the current project |
+   | `--dir <path>` | Install under `<path>` instead of the home directory, e.g. `--dir .` for `./.claude/skills/swo/` and `./.agents/skills/swo/` in the current project; an empty path is an error |
    | `--dry-run` | Print what would be written without changing anything |
    | `--force` | Overwrite a `SKILL.md` you modified |
 
    Run it again after upgrading `swo` to update the skill; it prints `up to date`
    when nothing changed. It records what it wrote in `.swo-install.json` next to
    the skill. If you edited `SKILL.md`, or it was copied there by hand, it is
-   left unchanged, the command says so and exits with status 1; pass `--force`
-   to replace it. No API token is needed.
+   left unchanged, the command says why and exits with status 1; pass `--force`
+   to replace it. A hand-copied `SKILL.md` identical to the bundled one is
+   recorded in `.swo-install.json` and reported `up to date`, so later upgrades
+   update it without `--force`. No API token is needed.
 
    To install by hand instead, copy [`skills/swo/SKILL.md`](skills/swo/SKILL.md)
    to the same paths, in your home directory or in a project.

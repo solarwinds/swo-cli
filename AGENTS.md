@@ -10,7 +10,7 @@ This is a public repository. Never put internal references in code, comments, co
 - `config/` - loads and validates API URL and token.
 - `logs/` - `logs get` command, options and API client.
 - `entities/` - `entities` commands, options and API client.
-- `shared/` - helpers used by several commands (e.g. slog setup).
+- `shared/` - helpers used by several commands (e.g. slog setup, home directory lookup).
 - `skills/<name>/SKILL.md` - agent skills for using `swo`; `cmd/swo/skill_test.go` checks their frontmatter and that every command and flag they use exists.
 - `skills/` (Go package) - embeds the skills into the binary and implements `install-skill`, which needs no API token.
 - `scripts/sign-windows.sh` - Windows code signing hook used by GoReleaser.

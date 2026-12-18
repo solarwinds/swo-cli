@@ -10,10 +10,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/user"
 	"path/filepath"
+	"strings"
 
 	cli "github.com/urfave/cli/v2"
+
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 // InstallCommandName is the name of the command that installs the skill; it needs no API token.
@@ -25,20 +27,11 @@ const sidecarName = ".swo-install.json"
 var (
 	errSkillModified = errors.New("modified skill left unchanged; rerun with --force to overwrite it")
 	errUnexpectedArg = errors.New("install-skill takes no arguments")
+	errEmptyDir      = errors.New("--dir must not be empty")
 )
 
 // userHomeDir is the default base directory; tests replace it so the real home directory is never touched.
-var userHomeDir = func() (string, error) {
-	home, envErr := os.UserHomeDir()
-	if envErr == nil {
-		return home, nil
-	}
-	u, err := user.Current()
-	if err != nil || u.HomeDir == "" {
-		return "", envErr
-	}
-	return u.HomeDir, nil
-}
+var userHomeDir = shared.HomeDir
 
 // Options configures Install.
 type Options struct {
@@ -73,6 +66,9 @@ func NewInstallSkillCommand() *cli.Command {
 				return fmt.Errorf("%w: got %q", errUnexpectedArg, cCtx.Args().First())
 			}
 			base := cCtx.String("dir")
+			if cCtx.IsSet("dir") && strings.TrimSpace(base) == "" {
+				return errEmptyDir
+			}
 			if base == "" {
 				home, err := userHomeDir()
 				if err != nil {
@@ -129,20 +125,20 @@ func installTo(dir string, content []byte, opts Options) (bool, error) {
 	skillPath := filepath.Join(dir, "SKILL.md")
 	want := sha(content)
 
-	action := "install"
+	action, reason := "install", ""
 	info, err := os.Lstat(skillPath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
 		return false, err
 	case !info.Mode().IsRegular():
-		action = "overwrite"
+		action, reason = "overwrite", "SKILL.md is not a regular file"
 	default:
 		current, err := os.ReadFile(skillPath) // #nosec G304 -- fixed file name under the chosen skills folder
 		if err != nil {
 			return false, err
 		}
-		recorded, _ := readSidecar(dir)
+		recorded, sidecarErr := readSidecar(dir)
 		if bytes.Equal(current, content) {
 			if !opts.DryRun && recorded.SHA256 != want {
 				if err := writeSidecar(dir, sidecar{Version: opts.Version, SHA256: want}); err != nil {
@@ -152,14 +148,20 @@ func installTo(dir string, content []byte, opts Options) (bool, error) {
 			_, _ = fmt.Fprintf(opts.Stdout, "up to date %s\n", dir)
 			return true, nil
 		}
-		action = "overwrite"
-		if recorded.SHA256 != "" && recorded.SHA256 == sha(current) {
+		switch {
+		case errors.Is(sidecarErr, fs.ErrNotExist):
+			action, reason = "overwrite", "SKILL.md was not installed by swo"
+		case sidecarErr != nil:
+			action, reason = "overwrite", "cannot read "+sidecarName
+		case recorded.SHA256 == sha(current):
 			action = "update"
+		default:
+			action, reason = "overwrite", "SKILL.md was modified since swo installed it"
 		}
 	}
 
 	if action == "overwrite" && !opts.Force {
-		_, _ = fmt.Fprintf(opts.Stderr, "skipped %s: SKILL.md was modified since swo installed it; rerun with --force to overwrite it\n", dir)
+		_, _ = fmt.Fprintf(opts.Stderr, "skipped %s: %s; rerun with --force to overwrite it\n", dir, reason)
 		return false, nil
 	}
 
@@ -188,8 +190,10 @@ func readSidecar(dir string) (sidecar, error) {
 	if err != nil {
 		return s, err
 	}
-	err = json.Unmarshal(data, &s)
-	return s, err
+	if err := json.Unmarshal(data, &s); err != nil {
+		return sidecar{}, err
+	}
+	return s, nil
 }
 
 func writeSidecar(dir string, s sidecar) error {

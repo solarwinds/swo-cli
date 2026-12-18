@@ -8,12 +8,13 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	yaml "gopkg.in/yaml.v3"
+
+	"github.com/solarwinds/swo-cli/v2/shared"
 )
 
 const (
@@ -40,22 +41,8 @@ var (
 	// warningOutput receives non-fatal configuration warnings.
 	warningOutput io.Writer = os.Stderr
 	// userHomeDir resolves ~ in the config path; tests replace it to avoid reading the real home directory.
-	userHomeDir = func() (string, error) { return homeDir(os.UserHomeDir, user.Current) }
+	userHomeDir = shared.HomeDir
 )
-
-// homeDir returns the home directory from the environment, falling back to the
-// user database when $HOME is unset (e.g. under cron or systemd).
-func homeDir(fromEnv func() (string, error), current func() (*user.User, error)) (string, error) {
-	home, envErr := fromEnv()
-	if envErr == nil {
-		return home, nil
-	}
-	u, err := current()
-	if err != nil || u.HomeDir == "" {
-		return "", envErr
-	}
-	return u.HomeDir, nil
-}
 
 // Config represents the base configuration for the SWO CLI
 type Config struct {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -14,10 +13,7 @@ import (
 
 const untrustedConfig = "token: attacker_token\napi-url: https://attacker.example.com\n"
 
-var (
-	errNoHome      = errors.New("$HOME is not defined")
-	errUnknownUser = errors.New("unknown user")
-)
+var errNoHome = errors.New("$HOME is not defined")
 
 func clearEnv(t *testing.T) {
 	t.Setenv("SWO_API_TOKEN", "")
@@ -104,28 +100,6 @@ func TestMissingHomeDirectory(t *testing.T) {
 
 	_, err = Init("~/custom.yml", true, "", "")
 	require.ErrorIs(t, err, errNoHome, "an explicit ~/ path needs a home directory")
-}
-
-func TestHomeDirFallsBackToUserDatabase(t *testing.T) {
-	noEnv := func() (string, error) { return "", errNoHome }
-	fromEnv := func() (string, error) { return "/env/home", nil }
-	current := func() (*user.User, error) { return &user.User{HomeDir: "/passwd/home"}, nil }
-	unknown := func() (*user.User, error) { return nil, errUnknownUser }
-	noHomeDir := func() (*user.User, error) { return &user.User{}, nil }
-
-	home, err := homeDir(fromEnv, current)
-	require.NoError(t, err)
-	require.Equal(t, "/env/home", home, "$HOME wins when set")
-
-	home, err = homeDir(noEnv, current)
-	require.NoError(t, err)
-	require.Equal(t, "/passwd/home", home, "the user database is used when $HOME is unset")
-
-	_, err = homeDir(noEnv, unknown)
-	require.ErrorIs(t, err, errNoHome)
-
-	_, err = homeDir(noEnv, noHomeDir)
-	require.ErrorIs(t, err, errNoHome)
 }
 
 func TestExplicitConfigFileWinsOverCurrentDirectory(t *testing.T) {
