@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`swo` is the Go command-line client for SolarWinds Observability: `swo logs get` and `swo entities list|get|update|list-types`.
+`swo` is the Go command-line client for SolarWinds Observability: `swo logs get`, `swo entities list|get|update|list-types` and `swo install-skill`.
 
 This is a public repository. Never put internal references in code, comments, commit messages, branch names, PR titles or PR descriptions: no issue-tracker keys (e.g. `ABC-123`), no internal URLs (issue tracker, wiki, chat, internal hostnames or environments), and no internal team, project or customer names.
 
@@ -10,8 +10,9 @@ This is a public repository. Never put internal references in code, comments, co
 - `config/` - loads and validates API URL and token.
 - `logs/` - `logs get` command, options and API client.
 - `entities/` - `entities` commands, options and API client.
-- `shared/` - helpers used by several commands (e.g. slog setup).
+- `shared/` - helpers used by several commands (e.g. slog setup, home directory lookup).
 - `skills/<name>/SKILL.md` - agent skills for using `swo`; `cmd/swo/skill_test.go` checks their frontmatter and that every command and flag they use exists.
+- `skills/` (Go package) - embeds the skills into the binary and implements `install-skill`, which needs no API token.
 - `scripts/sign-windows.sh` - Windows code signing hook used by GoReleaser.
 - `.github/workflows/` - CI (`ci.yml`), release (`release.yml`), CodeQL.
 

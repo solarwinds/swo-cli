@@ -16,6 +16,7 @@ import (
 	cli "github.com/urfave/cli/v2"
 
 	"github.com/solarwinds/swo-cli/v2/logs"
+	"github.com/solarwinds/swo-cli/v2/skills"
 )
 
 // Automatically updated by goreleaser in CI
@@ -48,8 +49,15 @@ func newApp() *cli.App {
 		Commands: []*cli.Command{
 			logs.NewLogsCommand(),
 			entities.NewEntitiesCommand(),
+			skills.NewInstallSkillCommand(),
 		},
 		Before: func(cCtx *cli.Context) error {
+			// install-skill only writes local files, so it must work before a token is configured.
+			args := cCtx.Args()
+			if args.First() == skills.InstallCommandName || ((args.First() == "help" || args.First() == "h") && args.Get(1) == skills.InstallCommandName) {
+				return nil
+			}
+
 			// Only pass CLI values if they were explicitly set by the user
 			var apiURL, apiToken string
 			if cCtx.IsSet(config.APIURLContextKey) {
