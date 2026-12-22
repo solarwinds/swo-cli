@@ -21,7 +21,7 @@ import (
 )
 
 // Automatically updated by goreleaser in CI
-var version = "v2.0.0"
+var version = "v2.1.0"
 
 func main() {
 	ctx, received, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

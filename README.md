@@ -113,7 +113,7 @@ USAGE:
    swo [global options] command [command options]
 
 VERSION:
-   v2.0.0
+   v2.1.0
 
 COMMANDS:
    logs           SolarWinds Observability logs
