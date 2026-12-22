@@ -95,6 +95,13 @@ The API URL must use `https://`; the CLI refuses to send your token over plain
 HTTP. The only exception is `http://` to a loopback address (`localhost`,
 `127.0.0.0/8`, `[::1]`), intended for local testing.
 
+### User-Agent
+
+Every API request identifies the CLI with the header
+`User-Agent: swo-cli/<version> (<os>/<arch>)`, e.g. `swo-cli/v2.1.0 (darwin/arm64)`.
+Proxies and firewall rules can match on the `swo-cli/` prefix. The header
+contains no hostname, user name, token or config path.
+
 ## Usage & Examples
 
 ```bash

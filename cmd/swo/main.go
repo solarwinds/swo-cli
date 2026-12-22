@@ -16,6 +16,7 @@ import (
 	cli "github.com/urfave/cli/v2"
 
 	"github.com/solarwinds/swo-cli/v2/logs"
+	"github.com/solarwinds/swo-cli/v2/shared"
 	"github.com/solarwinds/swo-cli/v2/skills"
 )
 
@@ -36,6 +37,7 @@ func main() {
 }
 
 func newApp() *cli.App {
+	shared.SetUserAgent(version)
 	return &cli.App{
 		Name:    "swo",
 		Usage:   "SolarWinds Observability Command-Line Interface",
