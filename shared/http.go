@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -39,6 +40,14 @@ var (
 	ErrRepeatedNextPage = errors.New("API returned an already fetched nextPage")
 )
 
+// userAgent is the User-Agent header of every API request; SetUserAgent adds the version.
+var userAgent = "swo-cli"
+
+// SetUserAgent sets the User-Agent of API requests to "swo-cli/<version> (<os>/<arch>)".
+func SetUserAgent(version string) {
+	userAgent = fmt.Sprintf("swo-cli/%s (%s/%s)", version, runtime.GOOS, runtime.GOARCH)
+}
+
 // NewHTTPClient returns an HTTP client with RequestTimeout applied to each request.
 func NewHTTPClient() *http.Client {
 	return &http.Client{Timeout: RequestTimeout}
@@ -53,6 +62,7 @@ func NewRequest(ctx context.Context, method, url, token string, body io.Reader) 
 
 	req.Header.Add("Authorization", "Bearer "+token)
 	req.Header.Add("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
 	if body != nil {
 		req.Header.Add("Content-Type", "application/json")
 	}
